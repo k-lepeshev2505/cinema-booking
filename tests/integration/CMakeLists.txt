@@ -1,0 +1,3 @@
+add_executable(cinema_storage_checks StorageChecks.cpp)
+
+target_link_libraries(cinema_storage_checks PRIVATE cinema_storage)

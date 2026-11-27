@@ -1,0 +1,20 @@
+# Каталоги сборки CMake
+/build*/
+/cmake-build*/
+
+# Локальные настройки IDE
+.vs/
+.idea/
+*.user
+*.user.*
+
+# Локальные переменные окружения
+.env
+.env.*
+!.env.example
+
+# Результаты измерения покрытия
+*.gcda
+*.gcno
+*.gcov
+/coverage/
