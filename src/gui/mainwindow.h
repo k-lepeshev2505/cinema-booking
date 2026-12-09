@@ -5,6 +5,8 @@
 
 namespace Ui { class MainWindow; }
 
+class QPushButton;
+
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
@@ -16,6 +18,9 @@ private:
     Ui::MainWindow* ui;
     Cinema& cinema_;
 
+    void bindPage(QPushButton* button, QWidget* page);
+    void bindAction(QPushButton* button, void (MainWindow::*action)());
+
     void showHalls();
     void addHall();
     void showHallLayout();
@@ -26,7 +31,4 @@ private:
     void deleteSession();
     void openTicket();
     void showTickets();
-    void showSessionTickets(int sessionId, QWidget* parent);
-    void showTicket(int ticketId, QWidget* parent);
-    void showSession(int sessionId, QWidget* parent);
 };
