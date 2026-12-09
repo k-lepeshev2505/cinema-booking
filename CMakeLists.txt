@@ -16,3 +16,8 @@ target_link_libraries(cinema_app PRIVATE cinema_storage cinema_console)
 
 enable_testing()
 add_subdirectory(tests)
+
+option(BUILD_GUI "Build the Qt graphical application" OFF)
+if(BUILD_GUI)
+    add_subdirectory(src/gui)
+endif()
