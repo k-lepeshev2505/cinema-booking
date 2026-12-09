@@ -1,29 +1,60 @@
+#include <cstddef>
+#include <vector>
+#include <cstdlib>
+
 #ifdef _WIN32
 #include <windows.h>
 #endif
 
 #include <iostream>
 #include <stdexcept>
+#include "TestDatabase.h"
 #include "PostgresStorage.h"
 #include "Cinema.h"
 
 int main() {
     #ifdef _WIN32
-        if (!SetConsoleOutputCP(CP_UTF8)) {
+        DWORD consoleMode = 0;
+
+        if(GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &consoleMode) &&
+           !SetConsoleOutputCP(CP_UTF8)){
             std::cerr << "Cannot set console output encoding\n";
             return 1;
         }
     #endif
 
-    try {
-        PostgresStorage storage{
-            "host=127.0.0.1 port=5432 "
-            "dbname=cinema_booking connect_timeout=5"
-        };
+    try{
+        const char* connectionInfo = std::getenv("CINEMA_TEST_DB_CONNINFO");
+
+        if(connectionInfo == nullptr || connectionInfo[0] == '\0'){
+            throw std::runtime_error("CINEMA_TEST_DB_CONNINFO is not set. Specify a separate test database.");
+        }
+
+        prepareTestDatabase(connectionInfo);
+
+        PostgresStorage storage{connectionInfo};
 
         Cinema cinema{storage};
 
-        const auto countBefore = cinema.getHalls().size();
+        const Hall filterHall = cinema.addHall("Hall for filter checks", 3, 5);
+
+        const Session filmA = cinema.addSession(
+            "Film A",
+            filterHall.getId(),
+            DateTime{2026, 11, 20, 18, 0},
+            DateTime{2026, 11, 20, 20, 0}
+        );
+
+        const Session filmB = cinema.addSession(
+            "Film B",
+            filterHall.getId(),
+            DateTime{2026, 11, 20, 20, 0},
+            DateTime{2026, 11, 20, 22, 0}
+        );
+
+        std::cout << "Test database preparation passed\n";
+
+        const std::size_t countBefore = cinema.getHalls().size();
         bool rejected = false;
 
         try {
@@ -31,8 +62,7 @@ int main() {
         }
         catch (const std::runtime_error& error) {
             rejected = true;
-            std::cout << "Expected rejection: "
-                      << error.what() << '\n';
+            std::cout << "Expected rejection: " << error.what() << std::endl;
         }
 
         if (!rejected || cinema.getHalls().size() != countBefore) {
@@ -42,15 +72,13 @@ int main() {
         Hall added = cinema.addHall("Hall from C++", 4, 6);
         Hall loaded = cinema.getHall(added.getId());
 
-        std::cout << "added and loaded hall: "
-                  << loaded.getId() << " | "
-                  << loaded.getName() << '\n';
+        std::cout << "added and loaded hall: " << loaded.getId() << " | " << loaded.getName() << std::endl;
 
         for (const Hall& hall : cinema.getHalls()) {
             std::cout << hall.getId() << " | "
                       << hall.getName() << " | "
                       << hall.getRowCount() << " | "
-                      << hall.getSeatsPerRow() << '\n';
+                      << hall.getSeatsPerRow() << std::endl;
         }
 
         Session created = cinema.addSession(
@@ -67,17 +95,17 @@ int main() {
             << loadedSession.getFilmTitle() << " | "
             << loadedSession.getHallId() << " | "
             << loadedSession.getStartsAt().getDateTime() << " | "
-            << loadedSession.getEndsAt().getDateTime() << '\n';
+            << loadedSession.getEndsAt().getDateTime() << std::endl;
 
         for(const Session& session : cinema.getSessions()){
             std::cout << session.getId() << " | "
                     << session.getFilmTitle() << " | "
                     << session.getHallId() << " | "
                     << session.getStartsAt().getDateTime() << " | "
-                    << session.getEndsAt().getDateTime() << '\n';
+                    << session.getEndsAt().getDateTime() << std::endl;
         }
 
-        const auto sessionsBefore = cinema.getSessions().size();
+        const std::size_t sessionsBefore = cinema.getSessions().size();
         bool conflictRejected = false;
 
         try{
@@ -90,25 +118,23 @@ int main() {
         }
         catch(const std::runtime_error& error){
             conflictRejected = true;
-            std::cout << "Expected session rejection: "
-                    << error.what() << '\n';
+            std::cout << "Expected session rejection: " << error.what() << std::endl;
         }
 
-        if(!conflictRejected ||
-        cinema.getSessions().size() != sessionsBefore){
+        if(!conflictRejected || cinema.getSessions().size() != sessionsBefore){
             throw std::runtime_error("Session conflict check failed");
         }
         SessionFilter filter;
         filter.hallId = added.getId();
 
-        const auto filteredSessions = cinema.getSessions(filter);
+        const std::vector<Session> filteredSessions = cinema.getSessions(filter);
 
         std::cout << "Sessions in hall " << added.getId() << ":\n";
 
         for(const Session& session : filteredSessions){
             std::cout << session.getId() << " | "
                     << session.getFilmTitle() << " | "
-                    << session.getHallId() << '\n';
+                    << session.getHallId() << std::endl;
         }
 
         if(filteredSessions.size() != 1){
@@ -122,29 +148,33 @@ int main() {
         SessionFilter dateFilter;
         dateFilter.startsOn = DateTime{2026, 11, 20, 12, 30};
 
-        const auto sessionsByDate = cinema.getSessions(dateFilter);
+        const std::vector<Session> sessionsByDate = cinema.getSessions(dateFilter);
 
         std::cout << "Sessions on 2026-11-20:\n";
 
         for(const Session& session : sessionsByDate){
             std::cout << session.getId() << " | "
                     << session.getFilmTitle() << " | "
-                    << session.getStartsAt().getDateTime() << '\n';
+                    << session.getStartsAt().getDateTime() << std::endl;
 
             if(session.getStartsAt().getDate() != "2026-11-20"){
                 throw std::runtime_error("Date filter returned wrong session");
             }
         }
 
-        if(sessionsByDate.empty()){
-            throw std::runtime_error("Date filter returned no sessions");
+        if(sessionsByDate.size() != 2){
+            throw std::runtime_error("Unexpected date filter count");
+        }
+
+        if(sessionsByDate.front().getId() != filmA.getId() || sessionsByDate.back().getId() != filmB.getId()){
+            throw std::runtime_error("Date filter returned wrong sessions or order");
         }
 
         SessionFilter combinedFilter;
         combinedFilter.hallId = added.getId();
         combinedFilter.startsOn = DateTime{2026, 11, 25, 0, 0};
 
-        const auto combinedSessions = cinema.getSessions(combinedFilter);
+        const std::vector<Session> combinedSessions = cinema.getSessions(combinedFilter);
 
         if(combinedSessions.size() != 1){
             throw std::runtime_error("Unexpected combined filter count");
@@ -159,13 +189,13 @@ int main() {
         SessionFilter titleFilter;
         titleFilter.filmTitle = "fIlM a";
 
-        const auto sessionsByTitle = cinema.getSessions(titleFilter);
+        const std::vector<Session> sessionsByTitle = cinema.getSessions(titleFilter);
 
         if(sessionsByTitle.size() != 1){
             throw std::runtime_error("Unexpected title filter count");
         }
 
-        if(sessionsByTitle.front().getFilmTitle() != "Film A"){
+        if(sessionsByTitle.front().getId() != filmA.getId() || sessionsByTitle.front().getFilmTitle() != "Film A"){
             throw std::runtime_error("Title filter returned wrong session");
         }
 
@@ -176,7 +206,7 @@ int main() {
         allFilters.startsOn = DateTime{2026, 11, 25, 12, 30};
         allFilters.filmTitle = "СТОВЫЙ";
 
-        const auto matchingSessions = cinema.getSessions(allFilters);
+        const std::vector<Session> matchingSessions = cinema.getSessions(allFilters);
 
         if(matchingSessions.size() != 1){
             throw std::runtime_error("Unexpected all filters count");
@@ -197,26 +227,21 @@ int main() {
 
         std::cout << "Empty search result check passed\n";
 
-        Ticket createdTicket = cinema.reserveSeat(
-            created.getId(),
-            Seat{1, 1}
-        );
+        Ticket createdTicket = cinema.reserveSeat(created.getId(), Seat{1, 1});
 
         Ticket loadedTicket = cinema.getTicket(createdTicket.getId());
 
         if(loadedTicket.getId() != createdTicket.getId() ||
-        loadedTicket.getSessionId() != created.getId() ||
-        loadedTicket.getSeat().getRow() != 1 ||
-        loadedTicket.getSeat().getNumber() != 1 ||
-        loadedTicket.getStatus() != TicketStatus::Reserved){
+            loadedTicket.getSessionId() != created.getId() ||
+            loadedTicket.getSeat().getRow() != 1 ||
+            loadedTicket.getSeat().getNumber() != 1 ||
+            loadedTicket.getStatus() != TicketStatus::Reserved){
             throw std::runtime_error("Created ticket check failed");
         }
 
-        std::cout << "Created and loaded ticket: "
-                << loadedTicket.getId() << " | session "
-                << loadedTicket.getSessionId() << '\n';
+        std::cout << "Created and loaded ticket: " << loadedTicket.getId() << " | session " << loadedTicket.getSessionId() << std::endl;
 
-        const auto tickets = cinema.getTickets(created.getId());
+        const std::vector<Ticket> tickets = cinema.getTickets(created.getId());
 
         if(tickets.size() != 1){
             throw std::runtime_error("Unexpected ticket count");
@@ -231,10 +256,7 @@ int main() {
         TicketFilter reservedFilter;
         reservedFilter.status = TicketStatus::Reserved;
 
-        const auto reservedTickets = cinema.getTickets(
-            created.getId(),
-            reservedFilter
-        );
+        const std::vector<Ticket> reservedTickets = cinema.getTickets(created.getId(), reservedFilter);
 
         if(reservedTickets.size() != 1){
             throw std::runtime_error("Unexpected reserved ticket count");
@@ -253,7 +275,7 @@ int main() {
 
         std::cout << "Ticket status filter checks passed\n";
 
-        const auto ticketsBefore = cinema.getTickets(created.getId()).size();
+        const std::size_t ticketsBefore = cinema.getTickets(created.getId()).size();
 
         bool occupiedSeatRejected = false;
 
@@ -262,8 +284,7 @@ int main() {
         }
         catch(const std::runtime_error& error){
             occupiedSeatRejected = true;
-            std::cout << "Expected occupied seat rejection: "
-                    << error.what() << '\n';
+            std::cout << "Expected occupied seat rejection: " << error.what() << std::endl;
         }
 
         if(!occupiedSeatRejected){
@@ -278,15 +299,11 @@ int main() {
         bool outsideSeatRejected = false;
 
         try{
-            cinema.reserveSeat(
-                created.getId(),
-                Seat{added.getRowCount() + 1, 1}
-            );
+            cinema.reserveSeat(created.getId(), Seat{added.getRowCount() + 1, 1});
         }
         catch(const std::invalid_argument& error){
             outsideSeatRejected = true;
-            std::cout << "Expected outside seat rejection: "
-                    << error.what() << '\n';
+            std::cout << "Expected outside seat rejection: " << error.what() << std::endl;
         }
 
         if(!outsideSeatRejected){
@@ -302,8 +319,7 @@ int main() {
 
         Ticket soldTicket = cinema.sellTicket(createdTicket.getId());
 
-        if(soldTicket.getId() != createdTicket.getId() ||
-        soldTicket.getStatus() != TicketStatus::Sold){
+        if(soldTicket.getId() != createdTicket.getId() || soldTicket.getStatus() != TicketStatus::Sold){
             throw std::runtime_error("Ticket sale result check failed");
         }
 
@@ -315,20 +331,15 @@ int main() {
 
         std::cout << "Ticket sale checks passed\n";
 
-        Ticket toCancel = cinema.reserveSeat(
-            created.getId(),
-            Seat{1, 2}
-        );
+        Ticket toCancel = cinema.reserveSeat(created.getId(), Seat{1, 2});
 
         Ticket cancelledTicket = cinema.cancelTicket(toCancel.getId());
 
-        if(cancelledTicket.getId() != toCancel.getId() ||
-        cancelledTicket.getStatus() != TicketStatus::Cancelled){
+        if(cancelledTicket.getId() != toCancel.getId() || cancelledTicket.getStatus() != TicketStatus::Cancelled){
             throw std::runtime_error("Ticket cancellation result check failed");
         }
 
-        Ticket reloadedCancelledTicket =
-            cinema.getTicket(cancelledTicket.getId());
+        Ticket reloadedCancelledTicket = cinema.getTicket(cancelledTicket.getId());
 
         if(reloadedCancelledTicket.getStatus() != TicketStatus::Cancelled){
             throw std::runtime_error("Cancelled status was not saved");
@@ -345,9 +356,7 @@ int main() {
             repeatedSaleRejected = true;
         }
 
-        if(!repeatedSaleRejected ||
-        cinema.getTicket(soldTicket.getId()).getStatus()
-            != TicketStatus::Sold){
+        if(!repeatedSaleRejected || cinema.getTicket(soldTicket.getId()).getStatus() != TicketStatus::Sold){
             throw std::runtime_error("Repeated sale check failed");
         }
 
@@ -360,9 +369,7 @@ int main() {
             soldCancellationRejected = true;
         }
 
-        if(!soldCancellationRejected ||
-        cinema.getTicket(soldTicket.getId()).getStatus()
-            != TicketStatus::Sold){
+        if(!soldCancellationRejected || cinema.getTicket(soldTicket.getId()).getStatus() != TicketStatus::Sold){
             throw std::runtime_error("Sold ticket cancellation check failed");
         }
 
@@ -375,9 +382,7 @@ int main() {
             cancelledSaleRejected = true;
         }
 
-        if(!cancelledSaleRejected ||
-        cinema.getTicket(cancelledTicket.getId()).getStatus()
-            != TicketStatus::Cancelled){
+        if(!cancelledSaleRejected || cinema.getTicket(cancelledTicket.getId()).getStatus() != TicketStatus::Cancelled){
             throw std::runtime_error("Cancelled ticket sale check failed");
         }
 
@@ -390,24 +395,17 @@ int main() {
             repeatedCancellationRejected = true;
         }
 
-        if(!repeatedCancellationRejected ||
-        cinema.getTicket(cancelledTicket.getId()).getStatus()
-            != TicketStatus::Cancelled){
+        if(!repeatedCancellationRejected || cinema.getTicket(cancelledTicket.getId()).getStatus() != TicketStatus::Cancelled){
             throw std::runtime_error("Repeated cancellation check failed");
         }
 
-        Ticket rebooked = cinema.reserveSeat(
-            created.getId(),
-            Seat{1, 2}
-        );
+        Ticket rebooked = cinema.reserveSeat(created.getId(), Seat{1, 2});
 
-        if(rebooked.getId() == cancelledTicket.getId() ||
-        rebooked.getStatus() != TicketStatus::Reserved){
+        if(rebooked.getId() == cancelledTicket.getId() || rebooked.getStatus() != TicketStatus::Reserved){
             throw std::runtime_error("Rebooking check failed");
         }
 
-        if(cinema.getTicket(cancelledTicket.getId()).getStatus()
-        != TicketStatus::Cancelled){
+        if(cinema.getTicket(cancelledTicket.getId()).getStatus() != TicketStatus::Cancelled){
             throw std::runtime_error("Cancelled ticket history changed");
         }
 
@@ -439,7 +437,6 @@ int main() {
             throw std::runtime_error("Missing ticket cancellation check failed");
         }
 
-        // Проверяем, что после отказов соединение продолжает работать.
         cinema.getTicket(soldTicket.getId());
 
         std::cout << "Missing ticket checks passed\n";
@@ -490,7 +487,6 @@ int main() {
             throw std::runtime_error("Hall with sessions was deleted");
         }
 
-        // Зал и его сеанс должны сохраниться, соединение — работать.
         cinema.getHall(added.getId());
         cinema.getSession(created.getId());
 
@@ -547,7 +543,6 @@ int main() {
             throw std::runtime_error("Session with tickets was deleted");
         }
 
-        // После отказа сеанс и билет должны остаться доступны.
         cinema.getSession(created.getId());
         cinema.getTicket(soldTicket.getId());
 
@@ -560,10 +555,7 @@ int main() {
             DateTime{2026, 11, 26, 20, 0}
         );
 
-        Ticket historyTicket = cinema.reserveSeat(
-            historySession.getId(),
-            Seat{1, 1}
-        );
+        Ticket historyTicket = cinema.reserveSeat(historySession.getId(), Seat{1, 1});
 
         cinema.cancelTicket(historyTicket.getId());
 
@@ -585,15 +577,14 @@ int main() {
 
         cinema.getSession(historySession.getId());
 
-        if(cinema.getTicket(historyTicket.getId()).getStatus()
-        != TicketStatus::Cancelled){
+        if(cinema.getTicket(historyTicket.getId()).getStatus() != TicketStatus::Cancelled){
             throw std::runtime_error("Cancelled ticket history changed");
         }
 
         std::cout << "Session history protection check passed\n";
     }
     catch (const std::exception& error) {
-        std::cerr << error.what() << '\n';
+        std::cerr << error.what() << std::endl;
         return 1;
     }
 }
