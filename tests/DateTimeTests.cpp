@@ -101,3 +101,121 @@ TEST_F(DateTimeTest, FromStringRejectsInvalidTime){
     EXPECT_THROW(DateTime::fromString("2026-11-20 24:00"), std::invalid_argument);
     EXPECT_THROW(DateTime::fromString("2026-11-20 18:60"), std::invalid_argument);
 }
+
+TEST_F(DateTimeTest, AcceptsMinimumDateTime){
+    DateTime minimum{1, 1, 1, 0, 0};
+
+    EXPECT_EQ("0001-01-01 00:00", minimum.getDateTime());
+}
+
+TEST_F(DateTimeTest, AcceptsMaximumDateTime){
+    DateTime maximum{9999, 12, 31, 23, 59};
+
+    EXPECT_EQ("9999-12-31 23:59", maximum.getDateTime());
+}
+
+TEST_F(DateTimeTest, RejectsZeroYear){
+    EXPECT_THROW((DateTime{0, 1, 1, 0, 0}), std::invalid_argument);
+}
+
+TEST_F(DateTimeTest, RejectsYearAboveMaximum){
+    EXPECT_THROW((DateTime{10000, 1, 1, 0, 0}), std::invalid_argument);
+}
+
+TEST_F(DateTimeTest, RejectsZeroMonth){
+    EXPECT_THROW((DateTime{2026, 0, 1, 0, 0}), std::invalid_argument);
+}
+
+TEST_F(DateTimeTest, RejectsZeroDay){
+    EXPECT_THROW((DateTime{2026, 1, 0, 0, 0}), std::invalid_argument);
+}
+
+TEST_F(DateTimeTest, RejectsNegativeHour){
+    EXPECT_THROW((DateTime{2026, 1, 1, -1, 0}), std::invalid_argument);
+}
+
+TEST_F(DateTimeTest, RejectsNegativeMinute){
+    EXPECT_THROW((DateTime{2026, 1, 1, 0, -1}), std::invalid_argument);
+}
+
+TEST_F(DateTimeTest, RejectsFebruary29InNonLeapCentury){
+    EXPECT_THROW((DateTime{1900, 2, 29, 12, 0}), std::invalid_argument);
+}
+
+TEST_F(DateTimeTest, AcceptsFebruary29InLeapCentury){
+    EXPECT_NO_THROW((DateTime{2000, 2, 29, 12, 0}));
+}
+
+TEST_F(DateTimeTest, AcceptsLastDayOfShortMonths){
+    EXPECT_NO_THROW((DateTime{2026, 4, 30, 12, 0}));
+    EXPECT_NO_THROW((DateTime{2026, 6, 30, 12, 0}));
+    EXPECT_NO_THROW((DateTime{2026, 9, 30, 12, 0}));
+    EXPECT_NO_THROW((DateTime{2026, 11, 30, 12, 0}));
+}
+
+TEST_F(DateTimeTest, RejectsDay31InOtherShortMonths){
+    EXPECT_THROW((DateTime{2026, 6, 31, 12, 0}), std::invalid_argument);
+    EXPECT_THROW((DateTime{2026, 9, 31, 12, 0}), std::invalid_argument);
+    EXPECT_THROW((DateTime{2026, 11, 31, 12, 0}), std::invalid_argument);
+}
+
+TEST_F(DateTimeTest, ComparesYearsBeforeOtherComponents){
+    DateTime earlier{2025, 12, 31, 23, 59};
+    DateTime later{2026, 1, 1, 0, 0};
+
+    EXPECT_TRUE(earlier < later);
+    EXPECT_FALSE(later < earlier);
+}
+
+TEST_F(DateTimeTest, ComparesMonthsBeforeDaysAndTime){
+    DateTime earlier{2026, 1, 31, 23, 59};
+    DateTime later{2026, 2, 1, 0, 0};
+
+    EXPECT_TRUE(earlier < later);
+    EXPECT_FALSE(later < earlier);
+}
+
+TEST_F(DateTimeTest, ComparesDaysBeforeTime){
+    DateTime earlier{2026, 5, 1, 23, 59};
+    DateTime later{2026, 5, 2, 0, 0};
+
+    EXPECT_TRUE(earlier < later);
+    EXPECT_FALSE(later < earlier);
+}
+
+TEST_F(DateTimeTest, ComparesHoursBeforeMinutes){
+    DateTime earlier{2026, 5, 1, 9, 59};
+    DateTime later{2026, 5, 1, 10, 0};
+
+    EXPECT_TRUE(earlier < later);
+    EXPECT_FALSE(later < earlier);
+}
+
+TEST_F(DateTimeTest, ComparesMinutes){
+    DateTime earlier{2026, 5, 1, 10, 4};
+    DateTime later{2026, 5, 1, 10, 5};
+
+    EXPECT_TRUE(earlier < later);
+    EXPECT_FALSE(later < earlier);
+}
+
+TEST_F(DateTimeTest, EqualDateTimesAreNotLessThanEachOther){
+    DateTime sameDateTime{2026, 1, 2, 9, 5};
+
+    EXPECT_FALSE(dateTime < sameDateTime);
+    EXPECT_FALSE(sameDateTime < dateTime);
+}
+
+TEST_F(DateTimeTest, FromStringParsesBoundaryDateTimes){
+    DateTime minimum = DateTime::fromString("0001-01-01 00:00");
+    DateTime maximum = DateTime::fromString("9999-12-31 23:59");
+
+    EXPECT_EQ("0001-01-01 00:00", minimum.getDateTime());
+    EXPECT_EQ("9999-12-31 23:59", maximum.getDateTime());
+}
+
+TEST_F(DateTimeTest, FromStringRejectsZeroDateComponents){
+    EXPECT_THROW(DateTime::fromString("0000-01-01 00:00"), std::invalid_argument);
+    EXPECT_THROW(DateTime::fromString("2026-00-01 00:00"), std::invalid_argument);
+    EXPECT_THROW(DateTime::fromString("2026-01-00 00:00"), std::invalid_argument);
+}
