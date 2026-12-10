@@ -1,7 +1,6 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "guihelpers.h"
-#include <QStatusBar>
 #include "dialogs/halllistdialog.h"
 #include "dialogs/addhalldialog.h"
 #include "dialogs/halllayoutdialog.h"

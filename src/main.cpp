@@ -1,95 +1,61 @@
-#ifdef _WIN32
-#include <windows.h>
-#endif
-
-#include <iostream>
+#include <QApplication>
+#include <QMessageBox>
+#include <QByteArray>
+#include <QIcon>
+#include <QTranslator>
+#include <QLibraryInfo>
 #include <exception>
 #include <memory>
-#include <string>
-#include <stdexcept>
 
-#include "PostgresStorage.h"
 #include "Cinema.h"
-#include "ConsoleMenu.h"
+#include "PostgresStorage.h"
+#include "mainwindow.h"
 
-void printRepeatConnectionMenu(){
-        // std::cout << std::endl;
-        std::cout << "[1] Повторить подключение" << std::endl;
-        std::cout << "[0] Выход" << std::endl;
-        std::cout << std::endl;
+int main(int argc, char *argv[]) {
+    QApplication app(argc, argv);
+
+    QTranslator qtTranslator;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    const QString translationsPath = QLibraryInfo::path(QLibraryInfo::TranslationsPath);
+#else
+    const QString translationsPath = QLibraryInfo::location(QLibraryInfo::TranslationsPath);
+#endif
+
+    if(qtTranslator.load(QStringLiteral("qtbase_ru"), translationsPath))
+        app.installTranslator(&qtTranslator);
+
+    QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/cinema.png")));
+    QApplication::setApplicationName(QStringLiteral("Cinema Booking"));
+
+    const QByteArray env = qgetenv("CINEMA_DB_CONNINFO");
+    const std::string connectionInfo = env.isEmpty() ? "host=127.0.0.1 port=5432 dbname=cinema_booking connect_timeout=5" : env.toStdString();
+
+    std::unique_ptr<PostgresStorage> storage;
+    while(!storage){
+        try{
+            storage = std::make_unique<PostgresStorage>(connectionInfo);
+        }
+        catch(const std::exception& error){
+            const auto answer = QMessageBox::critical(
+                nullptr,
+                QStringLiteral("Ошибка подключения"),
+                QStringLiteral("Не удалось подключиться к PostgreSQL.\n%1").arg(QString::fromUtf8(error.what())),
+                QMessageBox::Retry | QMessageBox::Close, QMessageBox::Retry
+            );
+            if(answer != QMessageBox::Retry)
+                return 1;
+        }
     }
-
-int main(void){
-    #ifdef _WIN32
-        if(!SetConsoleOutputCP(CP_UTF8)){
-            std::cerr << "Cannot set console output encoding\n";
-            return 1;
-        }
-        if(!SetConsoleCP(CP_UTF8)){
-            std::cerr << "Cannot set console input encoding\n";
-            return 1;
-        }
-    #endif
 
     try{
-        std::unique_ptr<PostgresStorage> storage;
-        while(true){
-            try{
-                storage = std::make_unique<PostgresStorage>(
-                    "host=127.0.0.1 port=5432 "
-                    "dbname=cinema_booking connect_timeout=5"
-                );
+        Cinema cinema(*storage);
+        MainWindow window(cinema);
+        window.show();
 
-                break;
-            }
-            catch(const std::runtime_error& error){
-                std::cout << "Не удалось подключиться к базе данных." << std::endl;
-                std::cout << "Причина: " << error.what() << std::endl;
-                std::cout << std::endl;
-            }
-
-            bool first_run = true;
-
-            while(true){
-                if(first_run){
-                    printRepeatConnectionMenu();
-
-                    first_run = false;
-                }
-
-                std::cout << "Введите номер команды: ";
-
-                std::string command;
-                if(!std::getline(std::cin, command))
-                    return 0;
-                
-                if(command == "0"){
-                    printRepeatConnectionMenu();
-                    std::cout << "Выход..." << std::endl;
-                    std::cout << std::endl;
-                    return 0;
-                }
-                else if(command == "1")
-                    break;
-                else{
-                    printRepeatConnectionMenu();
-
-                    std::cout << "Неизвестная команда. Введите число от 0 до 1." << std::endl;
-                    std::cout << std::endl;
-                }
-            }
-
-        }
-
-        Cinema cinema{*storage};
-        ConsoleMenu menu{cinema};
-
-        menu.run();
+        return app.exec();
     }
     catch(const std::exception& error){
-        std::cerr << error.what() << std::endl;
+        QMessageBox::critical(nullptr, QStringLiteral("Ошибка"), QString::fromUtf8(error.what()));
         return 1;
     }
-
-    return 0;
 }

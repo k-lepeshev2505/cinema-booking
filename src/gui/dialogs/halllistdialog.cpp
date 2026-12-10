@@ -13,13 +13,16 @@ HallListDialog::~HallListDialog() = default;
 
 void HallListDialog::run(Cinema& cinema) {
     Cinema& cinema_ = cinema;
-    auto& dialog = *this;
-    auto* table = ui_->hallsTable;
+    HallListDialog& dialog = *this;
+    QTableWidget* table = ui_->hallsTable;
+
     configureTable(table);
-    const auto halls = cinema_.getHalls();
+
+    const std::vector<Hall> halls = cinema_.getHalls();
     ui_->emptyLabel->setVisible(halls.empty());
-    for (const Hall& hall : halls)
+
+    for(const Hall& hall : halls)
         appendRow(table, {num(hall.getId()), qs(hall.getName()), num(hall.getRowCount()), num(hall.getSeatsPerRow())});
-    
+
     dialog.exec();
 }
