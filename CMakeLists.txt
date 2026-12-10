@@ -21,3 +21,20 @@ option(BUILD_GUI "Build the Qt graphical application" OFF)
 if(BUILD_GUI)
     add_subdirectory(src/gui)
 endif()
+
+option(ENABLE_COVERAGE "Enable coverage measurement" OFF)
+
+if(ENABLE_COVERAGE)
+    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        message(FATAL_ERROR "Coverage measurement requires GCC")
+    endif()
+
+    foreach(target IN ITEMS cinema_core cinema_storage)
+        target_compile_options(${target} PRIVATE -O0 -g --coverage -fprofile-abs-path)
+        target_link_options(${target} INTERFACE --coverage)
+    endforeach()
+
+    foreach(target IN ITEMS cinema_tests cinema_storage_checks)
+        target_compile_options(${target} PRIVATE -O0 -g --coverage -fprofile-abs-path)
+    endforeach()
+endif()

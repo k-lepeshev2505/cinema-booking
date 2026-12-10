@@ -1,6 +1,7 @@
 #include <cstddef>
 #include <vector>
 #include <cstdlib>
+#include <memory>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -582,6 +583,232 @@ int main() {
         }
 
         std::cout << "Session history protection check passed\n";
+
+        TicketFilter cancelledFilter;
+        cancelledFilter.status = TicketStatus::Cancelled;
+
+        const std::vector<Ticket> cancelledTickets = cinema.getTickets(created.getId(), cancelledFilter);
+
+        if(cancelledTickets.size() != 1 || cancelledTickets.front().getId() != cancelledTicket.getId() ||
+           cancelledTickets.front().getStatus() != TicketStatus::Cancelled){
+            throw std::runtime_error("Cancelled filter returned wrong tickets");
+        }
+
+        const std::vector<Ticket> soldTickets = cinema.getTickets(created.getId(), soldFilter);
+
+        if(soldTickets.size() != 1 || soldTickets.front().getId() != soldTicket.getId() ||
+           soldTickets.front().getStatus() != TicketStatus::Sold){
+            throw std::runtime_error("Sold filter returned wrong tickets");
+        }
+
+        const std::vector<Ticket> remainingReserved = cinema.getTickets(created.getId(), reservedFilter);
+
+        if(remainingReserved.size() != 1 || remainingReserved.front().getId() != rebooked.getId() ||
+           remainingReserved.front().getStatus() != TicketStatus::Reserved){
+            throw std::runtime_error("Reserved filter returned wrong tickets after transitions");
+        }
+
+        TicketFilter invalidFilter;
+        invalidFilter.status = static_cast<TicketStatus>(99);
+        bool invalidStatusRejected = false;
+
+        try{
+            cinema.getTickets(created.getId(), invalidFilter);
+        }
+        catch(const std::invalid_argument&){
+            invalidStatusRejected = true;
+        }
+
+        if(!invalidStatusRejected || cinema.getTickets(created.getId()).size() != 3){
+            throw std::runtime_error("Invalid status filter check failed");
+        }
+
+        std::cout << "Additional ticket filter checks passed\n";
+
+        bool missingHallReadRejected = false;
+
+        try{
+            cinema.getHall(0);
+        }
+        catch(const std::out_of_range&){
+            missingHallReadRejected = true;
+        }
+
+        bool missingSessionReadRejected = false;
+
+        try{
+            cinema.getSession(0);
+        }
+        catch(const std::out_of_range&){
+            missingSessionReadRejected = true;
+        }
+
+        bool missingTicketReadRejected = false;
+
+        try{
+            cinema.getTicket(0);
+        }
+        catch(const std::out_of_range&){
+            missingTicketReadRejected = true;
+        }
+
+        bool missingSessionBookingRejected = false;
+
+        try{
+            cinema.reserveSeat(0, Seat{1, 1});
+        }
+        catch(const std::out_of_range&){
+            missingSessionBookingRejected = true;
+        }
+
+        if(!missingHallReadRejected || !missingSessionReadRejected ||
+           !missingTicketReadRejected || !missingSessionBookingRejected){
+            throw std::runtime_error("Missing record checks failed");
+        }
+
+        const std::size_t sessionCountBefore = cinema.getSessions().size();
+        bool missingHallSessionRejected = false;
+
+        try{
+            cinema.addSession(
+                "Missing hall session", 0,
+                DateTime{2026, 11, 28, 18, 0}, DateTime{2026, 11, 28, 20, 0}
+            );
+        }
+        catch(const std::runtime_error&){
+            missingHallSessionRejected = true;
+        }
+
+        if(!missingHallSessionRejected || cinema.getSessions().size() != sessionCountBefore){
+            throw std::runtime_error("Session with missing hall was accepted");
+        }
+
+        std::cout << "Missing record and relation checks passed\n";
+
+        const std::size_t ticketCountBefore = cinema.getTickets(created.getId()).size();
+        bool outsideNumberRejected = false;
+
+        try{
+            cinema.reserveSeat(created.getId(), Seat{1, added.getSeatsPerRow() + 1});
+        }
+        catch(const std::invalid_argument&){
+            outsideNumberRejected = true;
+        }
+
+        bool soldSeatRejected = false;
+
+        try{
+            cinema.reserveSeat(created.getId(), soldTicket.getSeat());
+        }
+        catch(const std::runtime_error&){
+            soldSeatRejected = true;
+        }
+
+        if(!outsideNumberRejected || !soldSeatRejected ||
+           cinema.getTickets(created.getId()).size() != ticketCountBefore ||
+           cinema.getTicket(soldTicket.getId()).getStatus() != TicketStatus::Sold){
+            throw std::runtime_error("Seat bounds or sold seat protection check failed");
+        }
+
+        const Ticket firstSessionTicket = cinema.reserveSeat(filmA.getId(), Seat{1, 1});
+        const Ticket secondSessionTicket = cinema.reserveSeat(filmB.getId(), Seat{1, 1});
+        const std::vector<Ticket> firstSessionTickets = cinema.getTickets(filmA.getId());
+        const std::vector<Ticket> secondSessionTickets = cinema.getTickets(filmB.getId());
+
+        if(firstSessionTicket.getId() == secondSessionTicket.getId() ||
+           firstSessionTickets.size() != 1 || secondSessionTickets.size() != 1 ||
+           firstSessionTickets.front().getId() != firstSessionTicket.getId() ||
+           secondSessionTickets.front().getId() != secondSessionTicket.getId() ||
+           firstSessionTickets.front().getSessionId() != filmA.getId() ||
+           secondSessionTickets.front().getSessionId() != filmB.getId()){
+            throw std::runtime_error("Same seat in different sessions check failed");
+        }
+
+        if(filmA.getEndsAt().getDateTime() != filmB.getStartsAt().getDateTime()){
+            throw std::runtime_error("Adjacent session boundary check failed");
+        }
+
+        std::cout << "Seat bounds and session independence checks passed\n";
+
+        const Session parallelSession = cinema.addSession(
+            "Parallel session", filterHall.getId(), created.getStartsAt(), created.getEndsAt()
+        );
+
+        const Session loadedParallelSession = cinema.getSession(parallelSession.getId());
+
+        if(loadedParallelSession.getHallId() != filterHall.getId() ||
+           loadedParallelSession.getHallId() == created.getHallId() ||
+           loadedParallelSession.getStartsAt().getDateTime() != created.getStartsAt().getDateTime() ||
+           loadedParallelSession.getEndsAt().getDateTime() != created.getEndsAt().getDateTime()){
+            throw std::runtime_error("Same interval in different halls check failed");
+        }
+
+        const Session nightSession = cinema.addSession(
+            "Night session", filterHall.getId(),
+            DateTime{2026, 11, 26, 23, 0}, DateTime{2026, 11, 27, 1, 0}
+        );
+
+        const Session loadedNightSession = cinema.getSession(nightSession.getId());
+
+        if(loadedNightSession.getStartsAt().getDateTime() != "2026-11-26 23:00" ||
+           loadedNightSession.getEndsAt().getDateTime() != "2026-11-27 01:00"){
+            throw std::runtime_error("Night session storage check failed");
+        }
+
+        const Session specialTitleSession = cinema.addSession(
+            "Director's cut 100%_test", filterHall.getId(),
+            DateTime{2026, 11, 28, 18, 0}, DateTime{2026, 11, 28, 20, 0}
+        );
+
+        SessionFilter literalTitleFilter;
+        literalTitleFilter.filmTitle = "%_";
+        const std::vector<Session> literalMatches = cinema.getSessions(literalTitleFilter);
+
+        if(literalMatches.size() != 1 || literalMatches.front().getId() != specialTitleSession.getId() ||
+           literalMatches.front().getFilmTitle() != "Director's cut 100%_test"){
+            throw std::runtime_error("Literal title filter check failed");
+        }
+
+        std::cout << "Additional session and title checks passed\n";
+
+        bool failedConnectionRejected = false;
+
+        try{
+            PostgresStorage invalidStorage{
+                "hostaddr=invalid-address dbname=cinema_booking_test connect_timeout=1"
+            };
+        }
+        catch(const std::runtime_error&){
+            failedConnectionRejected = true;
+        }
+
+        if(!failedConnectionRejected){
+            throw std::runtime_error("Invalid connection settings were accepted");
+        }
+
+        // После всех отказов основное соединение должно оставаться рабочим.
+        if(cinema.getSession(created.getId()).getId() != created.getId() ||
+           cinema.getTicket(soldTicket.getId()).getStatus() != TicketStatus::Sold){
+            throw std::runtime_error("Connection recovery check failed");
+        }
+
+        std::cout << "Connection failure check passed\n";
+
+        std::unique_ptr<ICinemaStorage> polymorphicStorage = std::make_unique<PostgresStorage>(connectionInfo);
+        const Hall polymorphicHall = polymorphicStorage->getHall(added.getId());
+
+        if(polymorphicHall.getName() != added.getName()){
+            throw std::runtime_error("Polymorphic storage read check failed");
+        }
+
+        polymorphicStorage.reset();
+
+        if(cinema.getHall(added.getId()).getId() != added.getId()){
+            throw std::runtime_error("Main connection changed after destroying another storage");
+        }
+
+        std::cout << "Polymorphic storage lifetime check passed\n";
+
     }
     catch (const std::exception& error) {
         std::cerr << error.what() << std::endl;
