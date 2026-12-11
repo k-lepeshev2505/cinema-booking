@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <ui version="4.0">
  <class>SessionDialog</class>
  <widget class="QDialog" name="SessionDialog">
@@ -38,22 +38,36 @@
     </widget>
    </item>
    <item>
-    <widget class="QTableWidget" name="seatsTable">
-     <property name="editTriggers">
-      <set>QAbstractItemView::NoEditTriggers</set>
+    <widget class="QScrollArea" name="seatsScrollArea">
+     <property name="widgetResizable">
+      <bool>true</bool>
      </property>
-     <property name="selectionMode">
-      <enum>QAbstractItemView::SingleSelection</enum>
-     </property>
-     <property name="selectionBehavior">
-      <enum>QAbstractItemView::SelectItems</enum>
-     </property>
+     <widget class="QWidget" name="seatsContainer">
+      <layout class="QVBoxLayout" name="seatsLayout">
+       <property name="sizeConstraint">
+        <enum>QLayout::SetMinimumSize</enum>
+       </property>
+       <item alignment="Qt::AlignCenter">
+        <widget class="QTableWidget" name="seatsTable">
+         <property name="editTriggers">
+          <set>QAbstractItemView::NoEditTriggers</set>
+         </property>
+         <property name="selectionMode">
+          <enum>QAbstractItemView::SingleSelection</enum>
+         </property>
+         <property name="selectionBehavior">
+          <enum>QAbstractItemView::SelectItems</enum>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
     </widget>
    </item>
    <item>
     <widget class="QLabel" name="legendLabel">
      <property name="text">
-      <string>Зелёный — свободно; жёлтый (Б) — бронь; красный (П) — продано.</string>
+      <string>Зелёный — свободно; жёлтый (Б) — бронь; красный (П) — продано. Нажмите на занятое место, чтобы открыть билет.</string>
      </property>
      <property name="textFormat">
       <enum>Qt::PlainText</enum>
@@ -66,9 +80,9 @@
    <item>
     <layout class="QHBoxLayout" name="actionsLayout">
      <item>
-      <widget class="QPushButton" name="reserveButton">
+      <widget class="QPushButton" name="seatButton">
        <property name="text">
-        <string>Забронировать выбранное место</string>
+        <string>Открыть выбранное место</string>
        </property>
       </widget>
      </item>
